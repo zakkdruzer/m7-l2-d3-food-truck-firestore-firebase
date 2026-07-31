@@ -10,7 +10,9 @@ import {
   doc,
   updateDoc,
   deleteDoc,
-  serverTimestamp
+  serverTimestamp,
+  getDoc,         // ⬅ necesario para versión ingenua del contador
+  increment       // ⬅ necesario para versión atómica del contador
 } from 'firebase/firestore'
 import { db } from '../firebase'
 
@@ -36,10 +38,9 @@ export function suscribirPlatos(
   onError: (error: unknown) => void
 ) {
   // Se arma una query que ordena por categoría y luego por precio.
-  // Esta combinación puede exigir un índice compuesto en Firestore.
+  // Esta combinación exige un índice compuesto en Firestore.
   const q = query(platosCollection, orderBy('categoria'), orderBy('precio'))
 
-  // onSnapshot deja un canal abierto y llama a callback cada vez que hay cambios.
   const unsubscribe = onSnapshot(
     q,
     snapshot => {
@@ -56,13 +57,10 @@ export function suscribirPlatos(
       callback(resultados)
     },
     error => {
-      // Si ocurre algún error (reglas, red, etc.) se delega al callback de error.
       onError(error)
     }
   )
 
-  // Se retorna la función que cierra la suscripción; se debe usar en onUnmounted
-  // para evitar fugas de memoria y consumo extra de cuota.
   return unsubscribe
 }
 
@@ -72,21 +70,17 @@ export async function crearPlato(payload: {
   precio: number
   categoria: Plato['categoria']
 }) {
-  // Se asegura que el precio sea numérico antes de guardar.
   const precioNumero = Number(payload.precio)
 
-  // Documento base con campos adicionales definidos por la guía.
   const docData: Omit<Plato, 'id'> = {
     nombre: payload.nombre,
     precio: precioNumero,
     categoria: payload.categoria,
-    disponible: true, // Nace disponible.
-    vecesPedido: 0, // Empieza en 0.
-    // serverTimestamp delega la hora al servidor de Firestore, no al reloj del cliente.
+    disponible: true,
+    vecesPedido: 0,
     creadoEn: serverTimestamp()
   }
 
-  // addDoc crea el documento y Firestore genera el ID automáticamente.
   const docRef = await addDoc(platosCollection, docData)
   return docRef.id
 }
@@ -96,11 +90,7 @@ export async function actualizarPlato(
   id: string,
   cambios: Partial<Omit<Plato, 'id' | 'vecesPedido' | 'creadoEn'>>
 ) {
-  // doc construye la referencia al documento específico.
   const ref = doc(platosCollection, id)
-
-  // updateDoc solo toca las claves que se pasan en "cambios".
-  // El resto del documento queda intacto (no se borra vecesPedido ni creadoEn).
   return updateDoc(ref, cambios)
 }
 
@@ -108,4 +98,32 @@ export async function actualizarPlato(
 export async function eliminarPlato(id: string) {
   const ref = doc(platosCollection, id)
   return deleteDoc(ref)
+}
+
+// Versión ingenua: leer, sumar y guardar.
+// Esta versión se usa solo para demostrar la condición de carrera.
+export async function incrementarPedidoIngenuo(id: string) {
+  const ref = doc(platosCollection, id)
+
+  // 1. Leer el documento actual.
+  const snapshot = await getDoc(ref)
+  if (!snapshot.exists()) return
+
+  const data = snapshot.data() as Plato
+
+  // 2. Calcular el nuevo valor en el cliente.
+  const nuevoTotal = (data.vecesPedido ?? 0) + 1
+
+  // 3. Guardar el nuevo valor.
+  await updateDoc(ref, { vecesPedido: nuevoTotal })
+}
+
+// Versión correcta: operación atómica en el servidor.
+// Esta se quedará como la versión final del ejercicio.
+export async function incrementarPedidoAtomico(id: string) {
+  const ref = doc(platosCollection, id)
+
+  // increment(1) le dice al servidor: "súmale 1 a lo que sea que haya",
+  // sin necesidad de leer primero y sin dejar espacio a condiciones de carrera.
+  await updateDoc(ref, { vecesPedido: increment(1) })
 }

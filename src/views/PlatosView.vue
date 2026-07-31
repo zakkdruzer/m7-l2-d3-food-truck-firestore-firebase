@@ -1,36 +1,24 @@
 <script setup lang="ts">
-// Vista principal del panel del food truck.
-// Aquí se maneja:
-// - Lectura en tiempo real de la colección "platos".
-// - Estados de cargando / error / vacío / con datos.
-// - Formulario para crear platos.
-// - Modal para editar platos existentes.
-
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   suscribirPlatos,
   crearPlato,
   actualizarPlato,
+  eliminarPlato,
+  incrementarPedidoIngenuo,
+  incrementarPedidoAtomico,
   type Plato
 } from '../services/platosService'
 
 // --- Estado base de la carta ---
 
-// Arreglo de platos que viene desde Firestore.
 const platos = ref<Plato[]>([])
-
-// Estados de UI para la carga inicial y los errores de lectura.
 const cargando = ref(true)
 const error = ref<string | null>(null)
-
-// Filtro por categoría (la opción "todos" muestra todo).
 const categoriaFiltro = ref<'todos' | Plato['categoria']>('todos')
-
-// Referencia a la función que cierra la suscripción de Firestore.
 let unsubscribe: (() => void) | null = null
 
 onMounted(() => {
-  // Se abre la suscripción cuando el componente se monta.
   unsubscribe = suscribirPlatos(
     nuevosPlatos => {
       platos.value = nuevosPlatos
@@ -46,15 +34,11 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  // Se cierra la suscripción cuando el componente se destruye
-  // para evitar fugas de memoria y consumo extra de lecturas.
   if (unsubscribe) {
     unsubscribe()
   }
 })
 
-// Lista filtrada según la categoría seleccionada.
-// Esto se usa en el v-for del template.
 const platosFiltrados = computed(() => {
   if (categoriaFiltro.value === 'todos') {
     return platos.value
@@ -62,14 +46,12 @@ const platosFiltrados = computed(() => {
   return platos.value.filter(plato => plato.categoria === categoriaFiltro.value)
 })
 
-// Contadores de platos totales y disponibles.
 const totalPlatos = computed(() => platos.value.length)
-
 const totalDisponibles = computed(
   () => platos.value.filter(p => p.disponible).length
 )
 
-// --- Formulario para crear plato (bloque 2) ---
+// --- Formulario para crear plato ---
 
 const formNombre = ref('')
 const formPrecio = ref('')
@@ -78,7 +60,6 @@ const formCategoria = ref<Plato['categoria'] | ''>('')
 const creando = ref(false)
 const formErrores = ref<{ nombre?: string; precio?: string; categoria?: string }>({})
 
-// Validación antes de enviar a Firestore.
 function validarFormulario() {
   const errores: typeof formErrores.value = {}
 
@@ -111,40 +92,29 @@ async function handleCrearPlato() {
       categoria: formCategoria.value as Plato['categoria']
     })
 
-    // Si todo sale bien, se limpia el formulario.
     formNombre.value = ''
     formPrecio.value = ''
     formCategoria.value = ''
   } catch (err) {
     console.error(err)
-    // Aquí podrías mostrar un mensaje de error para el usuario.
   } finally {
     creando.value = false
   }
 }
 
-// --- Modal de edición de platos (bloque 3) ---
+// --- Modal de edición ---
 
-// Controla si el modal está visible.
 const mostrarModalEdicion = ref(false)
-
-// Plato que se está editando actualmente.
 const platoEnEdicion = ref<Plato | null>(null)
 
-// Copias independientes de los campos editables.
-// Esto evita modificar la tarjeta mientras el usuario escribe.
 const editNombre = ref('')
 const editPrecio = ref('')
 const editCategoria = ref<Plato['categoria'] | ''>('')
 
-// Errores de validación dentro del modal.
 const editErrores = ref<{ nombre?: string; precio?: string; categoria?: string }>({})
 
 function abrirModal(plato: Plato) {
-  // Guardamos el plato que se va a editar.
   platoEnEdicion.value = plato
-
-  // Cargamos sus valores actuales en las copias del formulario de edición.
   editNombre.value = plato.nombre
   editPrecio.value = String(plato.precio)
   editCategoria.value = plato.categoria
@@ -159,7 +129,6 @@ function cerrarModal() {
   editErrores.value = {}
 }
 
-// Validación específica para el formulario de edición.
 function validarEdicion() {
   const errores: typeof editErrores.value = {}
 
@@ -181,7 +150,6 @@ function validarEdicion() {
 }
 
 async function guardarCambios() {
-  // Si no hay plato cargado, no hacemos nada.
   if (!platoEnEdicion.value || !platoEnEdicion.value.id) return
   if (!validarEdicion()) return
 
@@ -192,11 +160,38 @@ async function guardarCambios() {
       categoria: editCategoria.value as Plato['categoria']
     })
 
-    // La suscripción se encarga de reflejar los cambios en la lista.
     cerrarModal()
   } catch (err) {
     console.error(err)
-    // Podrías mostrar un mensaje de error aquí si falla la actualización.
+  }
+}
+
+// --- Eliminar plato ---
+
+async function handleEliminarPlato(plato: Plato) {
+  const confirmado = window.confirm(
+    `Vas a eliminar el plato "${plato.nombre}". Esta acción no se puede deshacer. ¿Quieres continuar?`
+  )
+
+  if (!confirmado || !plato.id) return
+
+  try {
+    await eliminarPlato(plato.id)
+  } catch (err) {
+    console.error(err)
+  }
+}
+
+// --- Contador de pedidos (versión ingenua) ---
+
+async function handlePedido(plato: Plato) {
+  if (!plato.id || !plato.disponible) return
+
+  try {
+    // Versión final, correcta:
+    await incrementarPedidoAtomico(plato.id)
+  } catch (err) {
+    console.error(err)
   }
 }
 </script>
@@ -205,23 +200,18 @@ async function guardarCambios() {
   <section class="platos-view">
     <h1>Panel de carta del Food Truck</h1>
 
-    <!-- Estado: cargando -->
     <p v-if="cargando">Cargando carta...</p>
 
-    <!-- Estado: error -->
     <p v-else-if="error" class="error">
       {{ error }}
     </p>
 
-    <!-- Estado principal cuando ya cargó sin error -->
     <div v-else>
-      <!-- Resumen de la carta -->
       <div class="resumen">
         <p>Total de platos: {{ totalPlatos }}</p>
         <p>Disponibles: {{ totalDisponibles }}</p>
       </div>
 
-      <!-- Filtro por categoría -->
       <label class="filtro">
         Filtrar por categoría:
         <select v-model="categoriaFiltro">
@@ -233,12 +223,10 @@ async function guardarCambios() {
         </select>
       </label>
 
-      <!-- Estado: vacío con filtro aplicado -->
       <p v-if="platosFiltrados.length === 0">
         No hay platos para mostrar con el filtro actual.
       </p>
 
-      <!-- Lista de platos -->
       <div v-else class="platos-grid">
         <article
           v-for="plato in platosFiltrados"
@@ -267,14 +255,28 @@ async function guardarCambios() {
             </strong>
           </p>
 
-          <!-- Botón para abrir el modal de edición -->
+          <p class="estado">
+            Pedidos: <strong>{{ plato.vecesPedido }}</strong>
+          </p>
+
           <button class="btn" @click="abrirModal(plato)">
             Editar
+          </button>
+
+          <button class="btn btn-secundario" @click="handleEliminarPlato(plato)">
+            Eliminar
+          </button>
+
+          <button
+            class="btn"
+            :disabled="!plato.disponible"
+            @click="handlePedido(plato)"
+          >
+            1 pedido
           </button>
         </article>
       </div>
 
-      <!-- Formulario para agregar plato nuevo -->
       <section class="formulario">
         <h2>Agregar nuevo plato</h2>
 
@@ -378,90 +380,262 @@ async function guardarCambios() {
 </template>
 
 <style scoped>
+:root {
+  /* Paleta cálida tipo food truck */
+  --color-bg: #fff7ec;         /* fondo suave */
+  --color-card: #ffffff;       /* tarjetas */
+  --color-border: #f2c291;     /* borde suave anaranjado */
+  --color-primary: #ff7f23;    /* naranjo principal */
+  --color-primary-dark: #d95b10; /* naranjo profundo */
+  --color-secondary: #ffb347;  /* amarillo/naranjo suave */
+  --color-text: #3b2f2f;       /* texto oscuro */
+  --color-error: #c0392b;
+}
+
 .platos-view {
   max-width: 960px;
   margin: 0 auto;
-  padding: 1.5rem;
+  padding: 2rem 1.5rem;
+  background: radial-gradient(circle at top left, #ffe0b3, #fff7ec);
+  min-height: 100vh;
+  color: var(--color-text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+h1 {
+  font-size: 2rem;
+  margin-bottom: 1rem;
+  color: var(--color-primary-dark);
+  text-align: center;
 }
 
 .resumen {
   display: flex;
   gap: 1rem;
+  justify-content: center;
   margin-bottom: 1rem;
+  padding: 0.5rem 1rem;
+  background: rgba(255, 127, 35, 0.08);
+  border-radius: 999px;
+  border: 1px solid rgba(255, 127, 35, 0.25);
+}
+
+.resumen p {
+  margin: 0;
+  font-weight: 600;
 }
 
 .filtro {
   margin-bottom: 1rem;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0.5rem;
+  justify-content: center;
 }
+
+select {
+  padding: 0.35rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+}
+
+/* Grid de platos */
 
 .platos-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 1rem;
+  gap: 1.25rem;
   margin-top: 1rem;
 }
 
 .plato-card {
-  border: 1px solid #ddd;
-  border-radius: 8px;
-  padding: 1rem;
-  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  padding: 1rem 1.1rem;
+  background: #fffaf0; /* antes var(--color-card), ahora un crema más definido */
+  box-shadow: 0 4px 10px rgba(217, 91, 16, 0.12);
+  position: relative;
+  overflow: hidden;
+}
+
+.plato-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255, 127, 35, 0.08), transparent);
+  pointer-events: none;
+}
+
+.plato-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0.5rem;
 }
 
 .plato-card--no-disponible {
   opacity: 0.6;
   border-style: dashed;
+  background: #fff4e6;
+}
+
+.plato-card--no-disponible .estado strong {
+  color: var(--color-error);
 }
 
 .precio {
-  font-weight: bold;
+  font-weight: 700;
+  color: var(--color-primary-dark);
 }
 
-.error {
-  color: #c0392b;
+.categoria,
+.estado {
+  margin: 0.2rem 0;
+}
+
+/* Botones base */
+
+.btn {
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: none;
+  cursor: pointer;
   font-size: 0.9rem;
+  font-weight: 600;
+  color: #000000;
+  background: var(--color-primary-dark); /* naranjo oscuro */
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.btn:hover {
+  background: #b54308;
+  transform: translateY(-1px);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: none;
+  transform: none;
+}
+
+/* Botón secundario: Eliminar */
+
+.btn-secundario {
+  background: #ffffff;
+  color: var(--color-primary-dark);
+  border: 1px solid var(--color-primary-dark);
+}
+
+/* Botón específico de 1 pedido */
+
+.btn-pedido {
+  background: var(--color-secondary);      /* amarillo/naranjo */
+  color: var(--color-text);
+}
+
+/* Formulario de creación */
+
+/* Botón del formulario (Agregar plato) reutiliza .btn */
+.formulario button.btn {
+  margin-top: 0.8rem;
+  width: fit-content;
 }
 
 .formulario {
   margin-top: 2rem;
-  border-top: 1px solid #ddd;
-  padding-top: 1rem;
+  border-top: 1px dashed var(--color-border);
+  padding-top: 1.2rem;
 }
 
-.btn {
+.formulario h2 {
+  color: var(--color-primary-dark);
+}
+
+.formulario form {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 420px;
   margin-top: 0.5rem;
-  padding: 0.4rem 0.8rem;
 }
 
-.btn-secundario {
-  background: #eee;
+.formulario label {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 0.2rem;
 }
 
-/* Estilos del modal */
+.formulario input,
+.formulario select {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+}
+
+/* Mensajes de error */
+
+.error {
+  color: var(--color-error);
+  font-size: 0.85rem;
+  margin-top: 0.15rem;
+}
+
+/* Modal */
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(0, 0, 0, 0.45); /* un poco más oscuro para separar bien */
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 10;
 }
 
 .modal {
-  background: #fff;
-  padding: 1.5rem;
-  border-radius: 8px;
-  max-width: 400px;
+  background: #f1d3c4;
+  padding: 1.5rem 1.7rem;
+  border-radius: 18px;
+  max-width: 440px;
   width: 100%;
+  border: 1px solid var(--color-border);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+}
+
+.modal h2 {
+  margin-top: 0;
+  margin-bottom: 0.9rem;
+  color: var(--color-primary-dark);
+}
+
+.modal form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.modal label {
+  font-size: 0.9rem;
+  margin-bottom: 0.15rem;
+}
+
+.modal input,
+.modal select {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: #ffffff;
 }
 
 .modal-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
-  margin-top: 1rem;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
 }
 </style>

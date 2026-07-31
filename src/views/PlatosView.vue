@@ -1,11 +1,21 @@
 <script setup lang="ts">
+// Vista principal del panel del food truck.
+
+// Maneja:
+// - Lectura en tiempo real de la colección "platos".
+// - Estados de cargando / error / vacío / con datos.
+// - Formulario para crear platos.
+// - Modal para editar platos.
+// - Botón para eliminar platos.
+// - Botón "1 pedido" con contador atómico.
+// - Buscador por nombre.
+
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   suscribirPlatos,
   crearPlato,
   actualizarPlato,
   eliminarPlato,
-  incrementarPedidoIngenuo,
   incrementarPedidoAtomico,
   type Plato
 } from '../services/platosService'
@@ -15,7 +25,10 @@ import {
 const platos = ref<Plato[]>([])
 const cargando = ref(true)
 const error = ref<string | null>(null)
+
 const categoriaFiltro = ref<'todos' | Plato['categoria']>('todos')
+const terminoBusqueda = ref('')
+
 let unsubscribe: (() => void) | null = null
 
 onMounted(() => {
@@ -39,11 +52,22 @@ onUnmounted(() => {
   }
 })
 
+// Filtro por categoría + buscador por nombre.
 const platosFiltrados = computed(() => {
-  if (categoriaFiltro.value === 'todos') {
-    return platos.value
+  let base = platos.value
+
+  if (categoriaFiltro.value !== 'todos') {
+    base = base.filter(plato => plato.categoria === categoriaFiltro.value)
   }
-  return platos.value.filter(plato => plato.categoria === categoriaFiltro.value)
+
+  if (terminoBusqueda.value.trim()) {
+    const texto = terminoBusqueda.value.trim().toLowerCase()
+    base = base.filter(plato =>
+      plato.nombre.toLowerCase().includes(texto)
+    )
+  }
+
+  return base
 })
 
 const totalPlatos = computed(() => platos.value.length)
@@ -182,13 +206,12 @@ async function handleEliminarPlato(plato: Plato) {
   }
 }
 
-// --- Contador de pedidos (versión ingenua) ---
+// --- Contador de pedidos (versión final atómica) ---
 
 async function handlePedido(plato: Plato) {
   if (!plato.id || !plato.disponible) return
 
   try {
-    // Versión final, correcta:
     await incrementarPedidoAtomico(plato.id)
   } catch (err) {
     console.error(err)
@@ -210,6 +233,17 @@ async function handlePedido(plato: Plato) {
       <div class="resumen">
         <p>Total de platos: {{ totalPlatos }}</p>
         <p>Disponibles: {{ totalDisponibles }}</p>
+      </div>
+
+      <div class="buscador">
+        <label>
+          Buscar por nombre:
+          <input
+            v-model="terminoBusqueda"
+            type="text"
+            placeholder="Ej: Barros luco"
+          />
+        </label>
       </div>
 
       <label class="filtro">
@@ -268,7 +302,7 @@ async function handlePedido(plato: Plato) {
           </button>
 
           <button
-            class="btn"
+            class="btn btn-pedido"
             :disabled="!plato.disponible"
             @click="handlePedido(plato)"
           >
@@ -381,14 +415,13 @@ async function handlePedido(plato: Plato) {
 
 <style scoped>
 :root {
-  /* Paleta cálida tipo food truck */
-  --color-bg: #fff7ec;         /* fondo suave */
-  --color-card: #ffffff;       /* tarjetas */
-  --color-border: #f2c291;     /* borde suave anaranjado */
-  --color-primary: #ff7f23;    /* naranjo principal */
-  --color-primary-dark: #d95b10; /* naranjo profundo */
-  --color-secondary: #ffb347;  /* amarillo/naranjo suave */
-  --color-text: #3b2f2f;       /* texto oscuro */
+  --color-bg: #fff7ec;
+  --color-card: #ffffff;
+  --color-border: #f2c291;
+  --color-primary: #ff7f23;
+  --color-primary-dark: #d95b10;
+  --color-secondary: #ffb347;
+  --color-text: #3b2f2f;
   --color-error: #c0392b;
 }
 
@@ -425,6 +458,20 @@ h1 {
   font-weight: 600;
 }
 
+.buscador {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 0.8rem;
+}
+
+.buscador input {
+  margin-left: 0.4rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+}
+
 .filtro {
   margin-bottom: 1rem;
   display: flex;
@@ -440,8 +487,6 @@ select {
   background: #fff;
 }
 
-/* Grid de platos */
-
 .platos-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -453,7 +498,7 @@ select {
   border: 1px solid var(--color-border);
   border-radius: 16px;
   padding: 1rem 1.1rem;
-  background: #fffaf0; /* antes var(--color-card), ahora un crema más definido */
+  background: #fffaf0;
   box-shadow: 0 4px 10px rgba(217, 91, 16, 0.12);
   position: relative;
   overflow: hidden;
@@ -494,7 +539,7 @@ select {
   margin: 0.2rem 0;
 }
 
-/* Botones base */
+/* Botones */
 
 .btn {
   margin-top: 0.5rem;
@@ -504,10 +549,10 @@ select {
   cursor: pointer;
   font-size: 0.9rem;
   font-weight: 600;
-  color: #000000;
-  background: var(--color-primary-dark); /* naranjo oscuro */
+  color: #fff;
+  background: var(--color-primary-dark);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
-  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.1s ease;
+  transition: background 0.15s ease, transform 0.1s ease;
 }
 
 .btn:hover {
@@ -522,27 +567,15 @@ select {
   transform: none;
 }
 
-/* Botón secundario: Eliminar */
-
 .btn-secundario {
   background: #ffffff;
   color: var(--color-primary-dark);
   border: 1px solid var(--color-primary-dark);
 }
 
-/* Botón específico de 1 pedido */
-
 .btn-pedido {
-  background: var(--color-secondary);      /* amarillo/naranjo */
+  background: var(--color-secondary);
   color: var(--color-text);
-}
-
-/* Formulario de creación */
-
-/* Botón del formulario (Agregar plato) reutiliza .btn */
-.formulario button.btn {
-  margin-top: 0.8rem;
-  width: fit-content;
 }
 
 .formulario {
@@ -577,8 +610,6 @@ select {
   background: #fff;
 }
 
-/* Mensajes de error */
-
 .error {
   color: var(--color-error);
   font-size: 0.85rem;
@@ -590,7 +621,7 @@ select {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45); /* un poco más oscuro para separar bien */
+  background: rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -598,7 +629,7 @@ select {
 }
 
 .modal {
-  background: #f1d3c4;
+  background: #fffdf5;
   padding: 1.5rem 1.7rem;
   border-radius: 18px;
   max-width: 440px;

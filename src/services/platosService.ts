@@ -11,34 +11,30 @@ import {
   updateDoc,
   deleteDoc,
   serverTimestamp,
-  getDoc,         // ⬅ necesario para versión ingenua del contador
-  increment       // ⬅ necesario para versión atómica del contador
+  getDoc,
+  increment
 } from 'firebase/firestore'
 import { db } from '../firebase'
 
 // Tipo base de un plato según la guía.
 export interface Plato {
-  id?: string // Se añade al leer desde Firestore.
+  id?: string
   nombre: string
   precio: number
   categoria: 'sandwich' | 'acompanamiento' | 'bebida' | 'postre'
   disponible: boolean
   vecesPedido: number
-  creadoEn?: any // Firestore Timestamp; lo dejamos genérico.
+  creadoEn?: any
 }
 
 // Referencia a la colección "platos".
-// Firestore crea la colección automáticamente cuando insertas el primer documento.
 const platosCollection = collection(db, 'platos')
 
-// Suscripción en vivo a la colección (lectura en tiempo real).
-// Devuelve una función de limpieza para cerrar la suscripción.
+// Lectura en tiempo real con suscripción.
 export function suscribirPlatos(
   callback: (platos: Plato[]) => void,
   onError: (error: unknown) => void
 ) {
-  // Se arma una query que ordena por categoría y luego por precio.
-  // Esta combinación exige un índice compuesto en Firestore.
   const q = query(platosCollection, orderBy('categoria'), orderBy('precio'))
 
   const unsubscribe = onSnapshot(
@@ -100,30 +96,21 @@ export async function eliminarPlato(id: string) {
   return deleteDoc(ref)
 }
 
-// Versión ingenua: leer, sumar y guardar.
-// Esta versión se usa solo para demostrar la condición de carrera.
+// Versión ingenua: leer, sumar y guardar (para probar condición de carrera).
 export async function incrementarPedidoIngenuo(id: string) {
   const ref = doc(platosCollection, id)
 
-  // 1. Leer el documento actual.
   const snapshot = await getDoc(ref)
   if (!snapshot.exists()) return
 
   const data = snapshot.data() as Plato
-
-  // 2. Calcular el nuevo valor en el cliente.
   const nuevoTotal = (data.vecesPedido ?? 0) + 1
 
-  // 3. Guardar el nuevo valor.
   await updateDoc(ref, { vecesPedido: nuevoTotal })
 }
 
 // Versión correcta: operación atómica en el servidor.
-// Esta se quedará como la versión final del ejercicio.
 export async function incrementarPedidoAtomico(id: string) {
   const ref = doc(platosCollection, id)
-
-  // increment(1) le dice al servidor: "súmale 1 a lo que sea que haya",
-  // sin necesidad de leer primero y sin dejar espacio a condiciones de carrera.
   await updateDoc(ref, { vecesPedido: increment(1) })
 }
